@@ -74,6 +74,11 @@ const BASE_STORES = {
   2631:{addr:"2048 Atlantic Ave S",city:"Chesapeake",zip:"23324",S_may:12,M_may:12,S_jun:12,M_jun:12},
   2659:{addr:"3539 Airline Blvd",city:"Portsmouth",zip:"23701",S_may:10,M_may:1,S_jun:10,M_jun:1},
   2675:{addr:"2012 Victory Blvd",city:"Portsmouth",zip:"23702",S_may:14,M_may:6,S_jun:12,M_jun:0},
+
+  // ── Independent (non-Food Lion) stores ──────────────────────
+  // 9001 = Grand Mart International (owner: Emmett). Pays by check.
+  // Dec 2026: pitching 8 cases of MILD via Chris ($91/case; 15% off 4 cases if asked).
+  9001:{addr:"649 Newtown Rd Ste 105 (Grand Mart International)",city:"Virginia Beach",zip:"23462",S_may:0,M_may:0,S_jun:0,M_jun:0},
 };
 
 // Pricing constants — update here if prices change
