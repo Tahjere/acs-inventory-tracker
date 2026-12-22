@@ -359,12 +359,23 @@ function parsePastedReport(rawText) {
       /^[A-Za-z]{2}$/.test(state) &&
       /^\d{5}(-\d{4})?$/.test(zip) &&
       /^\d+$/.test(upc) &&
-      /(SPC|MLD)/i.test(product);
+      (/(SPC|SPICY|MLD|MILD)/i.test(product) || /8600087095[01]/.test(upc));
 
     if (!looksValid) {
       // False anchor (stray number, header, page number, etc.) —
       // don't consume 8 lines, just move past this one line.
       i++;
+      continue;
+    }
+
+    // Blank quantity: the "quantity" line is really the next record's
+    // store number (its state and zip sit 3 and 4 lines further on).
+    // Skip only this record so the next one is still read.
+    if (/^\d+$/.test(qtyRaw) &&
+        /^[A-Za-z]{2}$/.test(lines[i + 10] || '') &&
+        /^\d{5}(-\d{4})?$/.test(lines[i + 11] || '')) {
+      anomalies.push(`Store #${storeNum}: no quantity given for "${product}" — skipped this line.`);
+      i += 7;
       continue;
     }
 
@@ -381,8 +392,8 @@ function parsePastedReport(rawText) {
       continue;
     }
     const signedQty = negative ? -qty : qty;
-    const sku = /MLD/i.test(product) || upc.endsWith('951') ? 'mild'
-              : /SPC/i.test(product) || upc.endsWith('950') ? 'spicy'
+    const sku = /MLD|MILD/i.test(product) || /86000870951/.test(upc) ? 'mild'
+              : /SPC|SPICY/i.test(product) || /86000870950/.test(upc) ? 'spicy'
               : null;
 
     if (negative) {
