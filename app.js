@@ -635,16 +635,18 @@ function captureDeliverySnapshot(delivId) {
 
 async function handleBigOut(delivId) {
   const snap = captureDeliverySnapshot(delivId);
-  await quickUpdateStatus(delivId, 'out');
+  const saved = await quickUpdateStatus(delivId, 'out');
   delete deliveryUiStep[delivId];
+  if (!saved) return; // error banner is already showing
   lastDeliveryAction = snap;
   showDeliveryToast('Marked out for delivery');
 }
 
 async function handleBigFailed(delivId) {
   const snap = captureDeliverySnapshot(delivId);
-  await quickUpdateStatus(delivId, 'failed');
+  const saved = await quickUpdateStatus(delivId, 'failed');
   delete deliveryUiStep[delivId];
+  if (!saved) return; // error banner is already showing
   lastDeliveryAction = snap;
   showDeliveryToast('Marked failed');
 }
@@ -655,8 +657,9 @@ async function handleBigDeliver(delivId, which) {
   const d = deliveries.find(x => String(x.id) === String(delivId));
   if (d) d.lastDeliverNote = note;
   const delivered = { spicy: which==='both'||which==='spicy', mild: which==='both'||which==='mild' };
-  await quickUpdateStatus(delivId, 'delivered', delivered);
+  const saved = await quickUpdateStatus(delivId, 'delivered', delivered);
   delete deliveryUiStep[delivId];
+  if (!saved) return; // error banner is already showing
   lastDeliveryAction = snap;
   showDeliveryToast(`Delivered — ${note}`);
 }
@@ -1145,7 +1148,7 @@ function renderDeliveries() {
 // live stock either way (adds on delivered, reverses otherwise).
 async function quickUpdateStatus(delivId, status, delivered = null) {
   const d = deliveries.find(x => String(x.id)===String(delivId));
-  if (!d) return;
+  if (!d) return false;
   d.status    = status;
   d.updatedAt = new Date().toISOString();
 
@@ -1156,9 +1159,9 @@ async function quickUpdateStatus(delivId, status, delivered = null) {
 
   await reconcileDeliveryStock(d, status === 'delivered');
 
-  await sheetUpdateDelivery(d);
+  const saved = await sheetUpdateDelivery(d);
 
-  if (status === 'delivered') {
+  if (saved && status === 'delivered') {
     const sale = buildSaleRecord(d);
     const idx  = sales.findIndex(s=>String(s.deliveryId)===String(d.id));
     if (idx>=0) sales[idx]=sale; else sales.unshift(sale);
@@ -1168,6 +1171,7 @@ async function quickUpdateStatus(delivId, status, delivered = null) {
   renderInventory();
   renderDeliveries();
   renderSales();
+  return saved;
 }
 
 // ── Bulk update everything currently visible in the Deliveries tab ──
@@ -1183,10 +1187,10 @@ async function bulkUpdateFiltered(status) {
     d.updatedAt = new Date().toISOString();
     await reconcileDeliveryStock(d, status === 'delivered');
   }
-  await Promise.all(list.map(d=>sheetUpdateDelivery(d)));
+  const results = await Promise.all(list.map(d=>sheetUpdateDelivery(d)));
 
   if (status === 'delivered') {
-    for (const d of list) {
+    for (const d of list.filter((_, i) => results[i])) {
       const sale = buildSaleRecord(d);
       const idx  = sales.findIndex(s=>String(s.deliveryId)===String(d.id));
       if (idx>=0) sales[idx]=sale; else sales.unshift(sale);
@@ -1243,9 +1247,9 @@ async function saveStatus() {
 
   await reconcileDeliveryStock(d, newStatus === 'delivered');
 
-  await sheetUpdateDelivery(d);
+  const saved = await sheetUpdateDelivery(d);
 
-  if (newStatus==='delivered') {
+  if (saved && newStatus==='delivered') {
     const sale = buildSaleRecord(d);
     const idx  = sales.findIndex(s=>String(s.deliveryId)===String(d.id));
     if (idx>=0) sales[idx]=sale; else sales.unshift(sale);

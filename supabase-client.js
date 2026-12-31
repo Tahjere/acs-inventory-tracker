@@ -51,6 +51,35 @@ function mirrorToSheet(action, payload) {
   }).catch(e => console.warn('Sheet mirror failed (non-fatal):', action, e));
 }
 
+// ── Save failures must be visible ─────────────────────────────
+// Shows a red banner that stays up until tapped, so a write the
+// database rejected can never look like it was saved.
+function reportSaveError(what, e) {
+  console.error(`${what} failed to save:`, e);
+  setSyncStatus('err', 'Not saved');
+  let el = document.getElementById('save-error-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'save-error-banner';
+    el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:10001;background:#b91c1c;' +
+      'color:#fff;padding:12px 16px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;';
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
+  el.textContent = `⚠️ ${what} was NOT saved: ${e?.message || e}. Check your connection and try again. (Tap to dismiss)`;
+}
+
+// deliveries.store_id must match a row in the stores table. Stores that
+// only exist in data.js would be rejected, so add the row if it's
+// missing (never overwrites an existing store's stock).
+async function ensureStoreRow(storeId) {
+  const s = stores[storeId];
+  if (!s) return;
+  const { error } = await sb.from('stores')
+    .upsert(storeToRow(storeId, s), { onConflict: 'store_id', ignoreDuplicates: true });
+  if (error) throw error;
+}
+
 // ── Field mapping: JS camelCase <-> Postgres snake_case ────────
 function deliveryToRow(d) {
   return {
@@ -124,9 +153,11 @@ async function sheetAddStore(storeObj) {
     const { error } = await sb.from('stores').upsert(row, { onConflict: 'store_id' });
     if (error) throw error;
   } catch (e) {
-    console.error('sheetAddStore (Supabase) failed:', e);
+    reportSaveError('Store update', e);
+    return false;
   }
   mirrorToSheet('addStore', { storeId, ...rest });
+  return true;
 }
 
 // ── Deliveries ──────────────────────────────────────────────
@@ -143,22 +174,30 @@ async function sheetGetDeliveries() {
 
 async function sheetAddDelivery(rec) {
   try {
+    await ensureStoreRow(rec.storeId);
     const { error } = await sb.from('deliveries').insert(deliveryToRow(rec));
     if (error) throw error;
   } catch (e) {
-    console.error('sheetAddDelivery (Supabase) failed:', e);
+    reportSaveError('New delivery', e);
+    return false;
   }
   mirrorToSheet('addDelivery', rec);
+  return true;
 }
 
 async function sheetUpdateDelivery(d) {
   try {
-    const { error } = await sb.from('deliveries').update(deliveryToRow(d)).eq('id', d.id);
+    // .select() returns the changed rows: an update that matches nothing
+    // is not an error to Supabase, but it means nothing was saved.
+    const { data, error } = await sb.from('deliveries').update(deliveryToRow(d)).eq('id', d.id).select('id');
     if (error) throw error;
+    if (!data || !data.length) throw new Error('this delivery is not in the database — queue it again');
   } catch (e) {
-    console.error('sheetUpdateDelivery (Supabase) failed:', e);
+    reportSaveError('Delivery update', e);
+    return false;
   }
   mirrorToSheet('updateDelivery', d);
+  return true;
 }
 
 async function sheetDeleteDelivery(delivId) {
@@ -166,9 +205,11 @@ async function sheetDeleteDelivery(delivId) {
     const { error } = await sb.from('deliveries').delete().eq('id', delivId);
     if (error) throw error;
   } catch (e) {
-    console.error('sheetDeleteDelivery (Supabase) failed:', e);
+    reportSaveError('Delivery removal', e);
+    return false;
   }
   mirrorToSheet('deleteDelivery', { id: delivId });
+  return true;
 }
 
 // ── Sales ───────────────────────────────────────────────────
@@ -188,9 +229,11 @@ async function sheetAddSale(sale) {
     const { error } = await sb.from('sales').upsert(saleToRow(sale), { onConflict: 'delivery_id' });
     if (error) throw error;
   } catch (e) {
-    console.error('sheetAddSale (Supabase) failed:', e);
+    reportSaveError('Sale record', e);
+    return false;
   }
   mirrorToSheet('addSale', sale);
+  return true;
 }
 
 async function sheetDeleteSale(sale) {
@@ -198,9 +241,11 @@ async function sheetDeleteSale(sale) {
     const { error } = await sb.from('sales').delete().eq('delivery_id', sale.deliveryId);
     if (error) throw error;
   } catch (e) {
-    console.error('sheetDeleteSale (Supabase) failed:', e);
+    reportSaveError('Sale removal', e);
+    return false;
   }
   mirrorToSheet('deleteSale', sale);
+  return true;
 }
 
 // ── Realtime: push updates to every open browser ────────────
